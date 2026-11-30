@@ -8,10 +8,12 @@ import math
 
 import numpy as np
 import torch
+import yaml
 
 from lfslab.model import TransformerLM
 from lfslab.train import (
     AdamW,
+    build_model_from_config,
     cross_entropy,
     get_batch,
     get_lr_cosine_schedule,
@@ -244,3 +246,44 @@ def test_validation_perplexity_does_not_track_gradients():
     data = np.arange(200, dtype=np.int64) % V
     validation_perplexity(model, data, 8, 2, "cpu", num_batches=2)
     assert all(p.grad is None for p in model.parameters())
+
+
+# --- build_model_from_config -------------------------------------------------
+
+_CFG = {
+    "model": {
+        "vocab_size": 50,
+        "context_length": 16,
+        "d_model": 32,
+        "num_layers": 2,
+        "num_heads": 4,
+        "d_ff": 64,
+    }
+}
+
+
+def test_build_model_from_config_defaults_to_untied_embeddings():
+    model = build_model_from_config(_CFG)
+    assert model.context_length == 16
+    assert model.lm_head.weight is not model.token_embeddings.weight
+    logits = model(torch.zeros(2, 16, dtype=torch.long))
+    assert logits.shape == (2, 16, 50)
+
+
+def test_build_model_from_config_honors_tied_embeddings():
+    cfg = {"model": {**_CFG["model"], "tied_embeddings": True}}
+    model = build_model_from_config(cfg)
+    assert model.lm_head.weight is model.token_embeddings.weight
+
+
+def test_shipped_configs_build_valid_models():
+    """Every config in configs/ that describes a model must build and run."""
+    cfg_dir = Path(__file__).resolve().parents[1] / "configs"
+    paths = sorted(p for p in cfg_dir.glob("tiny_*.yaml"))
+    assert paths, "expected at least one tiny_*.yaml config"
+    for path in paths:
+        cfg = yaml.safe_load(path.read_text())
+        model = build_model_from_config(cfg)
+        mcfg = cfg["model"]
+        tokens = torch.zeros(1, 8, dtype=torch.long)
+        assert model(tokens).shape == (1, 8, mcfg["vocab_size"]), path.name
