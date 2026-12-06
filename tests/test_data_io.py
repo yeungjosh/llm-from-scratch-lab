@@ -25,3 +25,9 @@ def test_empty_stream_does_not_raise(tmp_path):
     path = tmp_path / "empty.npy"
     save_token_stream(path, [])
     assert load_token_stream(path).shape == (0,)
+
+
+def test_get_batch_importable_from_data_and_shared_with_train():
+    from lfslab import data, train
+
+    assert train.get_batch is data.get_batch

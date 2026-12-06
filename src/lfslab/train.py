@@ -11,12 +11,11 @@ from pathlib import Path
 from typing import IO, BinaryIO
 
 import numpy as np
-import numpy.typing as npt
 import torch
 import torch.nn as nn
 import yaml
 
-from .data import load_token_stream
+from .data import get_batch, load_token_stream
 from .hardware import pick_device
 from .model import TransformerLM, softmax
 
@@ -36,24 +35,6 @@ def cross_entropy(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
 
 
 # --- data --------------------------------------------------------------------
-
-
-def get_batch(
-    dataset: npt.NDArray,
-    batch_size: int,
-    context_length: int,
-    device: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Sample (inputs, labels). Labels are inputs shifted by one."""
-    n = len(dataset)
-    assert n > context_length, "dataset shorter than context_length"
-    starts = np.random.randint(0, n - context_length, size=batch_size)
-    x = np.stack([np.asarray(dataset[s : s + context_length]) for s in starts])
-    y = np.stack([np.asarray(dataset[s + 1 : s + 1 + context_length]) for s in starts])
-    return (
-        torch.as_tensor(x, dtype=torch.long, device=device),
-        torch.as_tensor(y, dtype=torch.long, device=device),
-    )
 
 
 # --- optimizer ---------------------------------------------------------------
