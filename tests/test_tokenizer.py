@@ -94,3 +94,60 @@ def test_adapter_wiring():
     tok = get_tokenizer(vocab, merges, SPECIAL)
     s = "Adapter round trip."
     assert tok.decode(tok.encode(s)) == s
+
+
+# --- edge cases -------------------------------------------------------------
+
+
+def _byte_vocab() -> dict[int, bytes]:
+    return {i: bytes([i]) for i in range(256)}
+
+
+def test_encode_empty_string_returns_no_ids(trained: Tokenizer):
+    assert trained.encode("") == []
+    assert trained.decode([]) == ""
+
+
+def test_split_on_special_prefers_longest_overlapping_token():
+    from lfslab.tokenizer import _split_on_special
+
+    chunks = list(_split_on_special("a<|e|><|e|><|e|>b", ["<|e|>", "<|e|><|e|>"]))
+    assert chunks == [
+        ("a", False),
+        ("<|e|><|e|>", True),
+        ("<|e|>", True),
+        ("b", False),
+    ]
+
+
+def test_split_on_special_without_specials_yields_whole_text():
+    from lfslab.tokenizer import _split_on_special
+
+    assert list(_split_on_special("plain text", [])) == [("plain text", False)]
+
+
+def test_special_token_missing_from_vocab_is_appended_with_fresh_id():
+    tok = Tokenizer(_byte_vocab(), [], ["<|pad|>"])
+    pad_id = tok.encode("<|pad|>")
+    assert pad_id == [256]
+    assert tok.decode(pad_id) == "<|pad|>"
+
+
+def test_lower_rank_merge_applies_first():
+    # "abc" could become (ab)c or a(bc); whichever pair is earlier in merges wins.
+    vocab = _byte_vocab()
+    vocab.update({256: b"ab", 257: b"bc", 258: b"abc"})
+    ab_first = Tokenizer(vocab, [(b"a", b"b"), (b"b", b"c"), (b"ab", b"c")])
+    bc_first = Tokenizer(vocab, [(b"b", b"c"), (b"a", b"b"), (b"a", b"bc")])
+    assert ab_first.encode("abc") == [258]
+    assert bc_first.encode("abc") == [258]
+    # With only one of the two final merges available, the rank decides the shape.
+    ab_only = Tokenizer(vocab, [(b"a", b"b"), (b"b", b"c")])
+    bc_only = Tokenizer(vocab, [(b"b", b"c"), (b"a", b"b")])
+    assert ab_only.encode("abc") == [256, ord("c")]
+    assert bc_only.encode("abc") == [ord("a"), 257]
+
+
+def test_decode_replaces_invalid_utf8_instead_of_raising():
+    tok = Tokenizer(_byte_vocab(), [])
+    assert tok.decode([0xFF]) == "\ufffd"
