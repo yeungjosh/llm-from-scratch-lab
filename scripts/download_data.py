@@ -3,7 +3,8 @@
 Usage:
     uv run python scripts/download_data.py --out data/
 
-Skips files that already exist.
+Skips files that already exist. Downloads go to a `.part` file first and are
+renamed only when complete, so an interrupted run is safe to re-run.
 """
 
 from __future__ import annotations
@@ -24,7 +25,15 @@ def _download(url: str, dest: Path) -> None:
         return
     print(f"[fetch] {url}  ->  {dest}")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(url, dest)
+    # Download to a temporary name and rename on success, so an interrupted
+    # transfer never leaves a truncated file that the skip check above would
+    # later mistake for a finished download.
+    part = dest.with_name(dest.name + ".part")
+    try:
+        urllib.request.urlretrieve(url, part)
+        part.replace(dest)
+    finally:
+        part.unlink(missing_ok=True)
     print(f"[done]  {dest.name}  ({dest.stat().st_size:,} bytes)")
 
 
