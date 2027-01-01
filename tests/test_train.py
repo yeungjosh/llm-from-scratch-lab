@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import math
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -287,3 +286,46 @@ def test_shipped_configs_build_valid_models():
         mcfg = cfg["model"]
         tokens = torch.zeros(1, 8, dtype=torch.long)
         assert model(tokens).shape == (1, 8, mcfg["vocab_size"]), path.name
+
+
+def test_cli_checkpoint_out_saves_trained_weights(tmp_path: Path, monkeypatch):
+    """`--checkpoint-out` must save the trained model, not a fresh initialisation."""
+    import sys
+
+    from lfslab import train as train_mod
+
+    rng = np.random.default_rng(0)
+    for name in ("train", "valid"):
+        np.save(tmp_path / f"{name}.npy", rng.integers(0, 16, size=512).astype(np.uint16))
+    cfg = {
+        "model": {
+            "vocab_size": 16, "context_length": 8, "d_model": 16,
+            "num_layers": 1, "num_heads": 2, "d_ff": 32,
+        },
+        "training": {
+            "device": "cpu", "batch_size": 4, "max_steps": 5, "max_lr": 1e-2,
+            "min_lr": 1e-3, "log_every": 100,
+        },
+        "data": {
+            "train_tokens": str(tmp_path / "train.npy"),
+            "valid_tokens": str(tmp_path / "valid.npy"),
+        },
+        "seed": 0,
+    }
+    cfg_path = tmp_path / "cfg.yaml"
+    cfg_path.write_text(yaml.safe_dump(cfg))
+    ckpt = tmp_path / "out" / "model.pt"
+    monkeypatch.setattr(
+        sys, "argv",
+        ["train", "--config", str(cfg_path), "--max-steps", "5",
+         "--checkpoint-out", str(ckpt)],
+    )
+    train_mod.main()
+
+    # Training is seeded and CPU-deterministic, so an identical second run gives
+    # the weights the checkpoint should contain.
+    expected = train_mod.train(str(cfg_path), max_steps=5)["model"].state_dict()
+    saved = torch.load(ckpt, map_location="cpu", weights_only=False)
+    assert saved["iteration"] == 5
+    for k, v in expected.items():
+        assert torch.equal(saved["model"][k], v), k

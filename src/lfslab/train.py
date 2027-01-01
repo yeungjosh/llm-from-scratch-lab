@@ -209,7 +209,13 @@ def train(config_path: str, max_steps: int | None = None) -> dict:
             )
 
     val_ppl = validation_perplexity(model, valid_ds, ctx, bs, device, num_batches=10)
-    return {"losses": losses, "val_ppl": val_ppl}
+    return {
+        "losses": losses,
+        "val_ppl": val_ppl,
+        "model": model,
+        "optimizer": opt,
+        "steps": steps,
+    }
 
 
 @torch.no_grad()
@@ -238,12 +244,11 @@ def main() -> None:
     result = train(args.config, max_steps=args.max_steps)
     print(f"final val PPL: {result['val_ppl']:.2f}")
     if args.checkpoint_out:
-        with open(args.config) as f:
-            cfg = yaml.safe_load(f)
-        model = build_model_from_config(cfg)
-        opt = AdamW(model.parameters(), lr=cfg["training"]["max_lr"])
         Path(args.checkpoint_out).parent.mkdir(parents=True, exist_ok=True)
-        save_checkpoint(model, opt, args.max_steps or 0, args.checkpoint_out)
+        # Save the *trained* model/optimizer, not a freshly initialised one.
+        save_checkpoint(
+            result["model"], result["optimizer"], result["steps"], args.checkpoint_out
+        )
         print(f"checkpoint saved -> {args.checkpoint_out}")
 
 
